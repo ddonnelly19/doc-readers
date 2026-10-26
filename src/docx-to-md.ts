@@ -57,7 +57,7 @@ export function docxToMarkdown(buf: Uint8Array): DocxResult {
 			for (const r of children(part, 'w:r')) {
 				if (/<w:drawing|<w:pict/.test(r)) { images++; text += ' [image] '; }
 				let t = '';
-				for (const m of r.matchAll(/<w:t[^>]*>([\s\S]*?)<\/w:t>|<w:tab\/>|<w:br\/>/g)) t += m[1] !== undefined ? decode(m[1]) : m[0] === '<w:tab/>' ? ' ' : '\n';
+				for (const m of r.matchAll(/<w:t(?: [^>]*)?>([\s\S]*?)<\/w:t>|<w:tab\/>|<w:br\/>/g)) t += m[1] !== undefined ? decode(m[1]) : m[0] === '<w:tab/>' ? ' ' : '\n';
 				if (!t.trim()) { text += t; continue; }
 				const bold = /<w:b\/>|<w:b w:val="(1|true)"\/>/.test(r), ital = /<w:i\/>|<w:i w:val="(1|true)"\/>/.test(r);
 				const lead = /^\s*/.exec(t)![0], trail = /\s*$/.exec(t)![0], core = t.trim();

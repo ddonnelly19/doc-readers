@@ -38,3 +38,12 @@ test('tokenizer strips plurals and stopwords', () => {
 test('csv quotes', () => {
 	assert.deepEqual(parseCsv('a,b\n"x, ""y""",2\n'), [{ a: 'x, "y"', b: '2' }]);
 });
+
+test('docx: <w:tab/> before text does not swallow markup', () => {
+	const d = zipSync({
+		'word/document.xml': strToU8(`<w:document ${W}><w:body><w:p><w:r><w:tab/><w:t>after tab</w:t></w:r><w:r><w:t>next</w:t></w:r></w:p></w:body></w:document>`)
+	});
+	const r = docxToMarkdown(d);
+	assert.doesNotMatch(r.markdown, /<w:/);
+	assert.match(r.markdown, /after tab/);
+});
