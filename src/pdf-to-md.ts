@@ -21,6 +21,11 @@ export async function pdfToMarkdown(buf: Uint8Array): Promise<{ markdown: string
 		}
 		pages.push([...rows].sort((a, b) => b[0] - a[0]).map(([, r]) => ({ size: r.size, text: r.parts.sort((a, b) => a.x - b.x).map(x => x.s).join(' ').replace(/\s+/g, ' ').trim() })));
 	}
+	// Drop running headers/footers (a line on over 40% of pages), bare page numbers, and table-of-contents leader lines.
+	const seen = new Map<string, number>();
+	for (const pg of pages) for (const t of new Set(pg.map(l => l.text.replace(/\d+/g, '#')))) seen.set(t, (seen.get(t) ?? 0) + 1);
+	const noise = (t: string) => /^\d+$/.test(t) || /\.{5,}/.test(t) || (pages.length > 4 && (seen.get(t.replace(/\d+/g, '#')) ?? 0) > pages.length * 0.4);
+	for (const pg of pages) pg.splice(0, pg.length, ...pg.filter(l => !noise(l.text)));
 	const body = [...sizes].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 10;
 	const out: string[] = [];
 	for (const pg of pages) for (const l of pg) {
