@@ -2,6 +2,7 @@
 // Consecutive slides are grouped into sections of roughly maxGroup characters so chunks carry enough context.
 // Pictures, charts and SmartArt text in graphic frames are not read: pictures are counted as images.
 import { unzipSync, strFromU8 } from 'fflate';
+import { flatten, type ImageText } from './image-text.ts';
 
 const decode = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
 	.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, '&');
@@ -43,7 +44,7 @@ function slideToMd(xml: string): { title: string; body: string; images: number; 
 	return { title, body: parts.join('\n\n'), images, tables };
 }
 
-export function pptxToMarkdown(buf: Uint8Array, maxGroup = 1800): { markdown: string; images: number; tables: number; slides: number } {
+export function pptxToMarkdown(buf: Uint8Array, maxGroup = 1800, imageText?: ImageText): { markdown: string; images: number; tables: number; slides: number } {
 	const z = unzipSync(buf, { filter: f => /^ppt\/(presentation\.xml|_rels\/presentation\.xml\.rels|slides\/(_rels\/)?slide\d+\.xml(\.rels)?|notesSlides\/notesSlide\d+\.xml)$/.test(f.name) });
 	const pres = strFromU8(z['ppt/presentation.xml']), rels = strFromU8(z['ppt/_rels/presentation.xml.rels']);
 	const target = new Map([...rels.matchAll(/<Relationship\b[^>]*>/g)].map(m => [/Id="([^"]+)"/.exec(m[0])?.[1], /Target="([^"]+)"/.exec(m[0])?.[1]]));
@@ -60,7 +61,13 @@ export function pptxToMarkdown(buf: Uint8Array, maxGroup = 1800): { markdown: st
 		const notePath = relsFile && /notesSlides\/(notesSlide\d+\.xml)/.exec(strFromU8(relsFile))?.[1];
 		const notes = notePath && z[`ppt/notesSlides/${notePath}`]
 			? paragraphs(strFromU8(z[`ppt/notesSlides/${notePath}`])).filter(t => !/^\d+$/.test(t)).join(' ') : '';
-		const text = [s.body, notes && `*Notes:* ${notes}`].filter(Boolean).join('\n\n');
+		// Text recognised in the slide's pictures (OCR), when available.
+		const rels = relsFile ? strFromU8(relsFile) : '';
+		const idTarget = new Map([...rels.matchAll(/<Relationship\b[^>]*>/g)].map(m => [/Id="([^"]+)"/.exec(m[0])?.[1], /Target="([^"]+)"/.exec(m[0])?.[1]]));
+		const picTexts = [...xml.matchAll(/r:embed="([^"]+)"/g)].map(m => idTarget.get(m[1])).filter((t): t is string => !!t && /media\//.test(t))
+			.map(t => imageText?.('ppt/' + t.replace(/^\.\.\//, '').replace(/^\/?(ppt\/)?/, '')) ?? '').filter(Boolean);
+		const imageLine = picTexts.length ? `*Image text:* ${flatten(picTexts.join(' | '), 600)}` : '';
+		const text = [s.body, imageLine, notes && `*Notes:* ${notes}`].filter(Boolean).join('\n\n');
 		if (s.title || text) slides.push({ n: i + 1, title: s.title, text });
 	});
 

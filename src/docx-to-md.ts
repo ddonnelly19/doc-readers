@@ -1,6 +1,7 @@
 // Dependency-light .docx -> markdown: headings, lists, tables (pipe tables), bold/italic, hyperlinks.
 // Images/diagrams are replaced by an "[image]" marker so gaps are visible and countable.
 import { unzipSync, strFromU8 } from 'fflate';
+import { flatten, type ImageText } from './image-text.ts';
 
 const decode = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
 	.replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
@@ -33,15 +34,16 @@ function children(xml: string, tag: string) {
 	return out;
 }
 
-export function docxToMarkdown(buf: Uint8Array): DocxResult {
+export function docxToMarkdown(buf: Uint8Array, imageText?: ImageText): DocxResult {
 	const zip = unzipSync(buf, { filter: f => /^word\/(document\.xml|styles\.xml|_rels\/document\.xml\.rels)$/.test(f.name) });
 	const doc = strFromU8(zip['word/document.xml']);
 	const styles = zip['word/styles.xml'] ? strFromU8(zip['word/styles.xml']) : '';
 	const rels = zip['word/_rels/document.xml.rels'] ? strFromU8(zip['word/_rels/document.xml.rels']) : '';
-	const links = new Map<string, string>();
+	const links = new Map<string, string>(), imageTargets = new Map<string, string>();
 	for (const m of rels.matchAll(/<Relationship\b[^>]*>/g)) {
 		const id = /Id="([^"]+)"/.exec(m[0])?.[1], target = /Target="([^"]+)"/.exec(m[0])?.[1];
 		if (id && target && /hyperlink/.test(m[0])) links.set(id, decode(target));
+		if (id && target && /\/image"/.test(m[0])) imageTargets.set(id, 'word/' + target.replace(/^\/?(word\/)?/, ''));
 	}
 	// styleId -> display name, to find "heading N" / "Title" whatever the style ids are
 	const styleName = new Map<string, string>();
@@ -55,7 +57,13 @@ export function docxToMarkdown(buf: Uint8Array): DocxResult {
 			const link = /^<w:hyperlink\b[^>]*r:id="([^"]+)"/.exec(part);
 			let text = '';
 			for (const r of children(part, 'w:r')) {
-				if (/<w:drawing|<w:pict/.test(r)) { images++; text += ' [image] '; }
+				if (/<w:drawing|<w:pict/.test(r)) {
+					images++;
+					// Text recognised in the picture (OCR), when available, keeps its place in the document.
+					const seen = [...r.matchAll(/r:embed="([^"]+)"/g)].map(m => imageTargets.get(m[1])).filter((p): p is string => !!p)
+						.map(p => imageText?.(p) ?? '').filter(Boolean);
+					text += seen.length ? ` [image: ${flatten(seen.join(' | '))}] ` : ' [image] ';
+				}
 				let t = '';
 				for (const m of r.matchAll(/<w:t(?: [^>]*)?>([\s\S]*?)<\/w:t>|<w:tab\/>|<w:br\/>/g)) t += m[1] !== undefined ? decode(m[1]) : m[0] === '<w:tab/>' ? ' ' : '\n';
 				if (!t.trim()) { text += t; continue; }

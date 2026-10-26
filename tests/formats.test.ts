@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { zipSync, strToU8 } from 'fflate';
+import { docxToMarkdown } from '../src/docx-to-md.ts';
 import { pptxToMarkdown } from '../src/pptx-to-md.ts';
 import { xlsxToMarkdown } from '../src/xlsx-to-md.ts';
 import { visioToMarkdown } from '../src/visio-to-md.ts';
@@ -71,4 +72,25 @@ test('chunking: an oversized table is kept whole rather than cut mid-row', () =>
 	const table = Array.from({ length: 80 }, (_, i) => `| row ${i} | ${'x'.repeat(40)} |`).join('\n');
 	const c = chunkMarkdown(`## T\n\n${table}`, 'Doc', 500);
 	assert.equal(c.length, 1);
+});
+
+test('image text: svg text, word-likeness filter and one-line flattening', async () => {
+	const { svgText } = await import('../src/ocr.ts');
+	const { looksLikeText, flatten } = await import('../src/image-text.ts');
+	assert.equal(svgText('<svg><text x="1">Create <tspan>work</tspan> order</text><text>Close</text></svg>'), 'Create  work  order\nClose'.replace(/ {2}/g, ' '));
+	const { tokenize } = await import('../src/bm25.ts');
+	const vocab = new Set(tokenize('create work order close')); // the index holds stemmed terms
+	assert.equal(looksLikeText('Create work order close', vocab), true);
+	assert.equal(looksLikeText('iddiaiaiaiaiaiaia iiii iiii', vocab), false);
+	assert.equal(flatten('a\n\n b \nc'), 'a | b | c');
+});
+
+test('docx: picture text appears in place of the image marker when a lookup is supplied', () => {
+	const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+	const d = zipSync({
+		'word/_rels/document.xml.rels': strToU8('<Relationships><Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/></Relationships>'),
+		'word/document.xml': strToU8(`<w:document ${W}><w:body><w:p><w:r><w:drawing><a:blip r:embed="rId5"/></w:drawing></w:r></w:p></w:body></w:document>`)
+	});
+	assert.match(docxToMarkdown(d, p => p === 'word/media/image1.png' ? 'Save | Cancel' : '').markdown, /\[image: Save \| Cancel\]/);
+	assert.match(docxToMarkdown(d).markdown, /\[image\]/);
 });
