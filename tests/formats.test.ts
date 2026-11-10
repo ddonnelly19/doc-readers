@@ -98,7 +98,8 @@ test('docx: picture text appears in place of the image marker when a lookup is s
 });
 
 // Minimal PDF with a text object per entry: [size, x, y, text] on each page.
-function makePdf(pages: [number, number, number, string][][]): Uint8Array {
+// links: [x1, y1, x2, y2, url] link annotations on every page.
+function makePdf(pages: [number, number, number, string][][], links: [number, number, number, number, string][] = []): Uint8Array {
 	const objs: string[] = [];
 	const add = (s: string) => objs.push(s) && objs.length;
 	add('<< /Type /Catalog /Pages 2 0 R >>');
@@ -106,9 +107,10 @@ function makePdf(pages: [number, number, number, string][][]): Uint8Array {
 	add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
 	pages.forEach((items, i) => {
 		const stream = items.map(([size, x, y, t]) => `BT /F1 ${size} Tf ${x} ${y} Td (${t}) Tj ET`).join('\n');
-		add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`);
+		add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R${links.length ? ` /Annots [${links.map((_, k) => `${4 + pages.length * 2 + k} 0 R`).join(' ')}]` : ''} >>`);
 		add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
 	});
+	for (const [x1, y1, x2, y2, url] of links) add(`<< /Type /Annot /Subtype /Link /Rect [${x1} ${y1} ${x2} ${y2}] /Border [0 0 0] /A << /S /URI /URI (${url}) >> >>`);
 	let out = '%PDF-1.4\n';
 	const offsets = objs.map((o, i) => { const at = out.length; out += `${i + 1} 0 obj\n${o}\nendobj\n`; return at; });
 	const xref = out.length;
@@ -131,4 +133,15 @@ test('pdf: a footer repeated on every page does not become the body size', async
 	assert.match(r.markdown, /^# Guide Title$/m);
 	assert.doesNotMatch(r.markdown, /^#+ The \w+ step/m); // body lines are paragraphs, not headings
 	assert.match(r.markdown, /^The bravo step configures/m);
+});
+
+test('pdf: link targets are listed with the text under them; two labels may share a URL', async () => {
+	const { pdfToMarkdown } = await import('../src/pdf-to-md.ts');
+	const page: [number, number, number, string][] = [[12, 50, 700, 'Product Documentation'], [12, 50, 650, 'Release Notes'], [12, 50, 600, 'Community'], [12, 200, 600, 'Hub']];
+	const r = await pdfToMarkdown(makePdf([page], [
+		[45, 695, 200, 715, 'https://example.com/docs'], [45, 645, 200, 665, 'https://example.com/rn'],
+		[45, 595, 120, 615, 'https://example.com/shared'], [195, 595, 260, 615, 'https://example.com/shared'],
+	]));
+	const lines = r.markdown.split('\n');
+	for (const l of ['- Product Documentation: https://example.com/docs', '- Release Notes: https://example.com/rn', '- Community: https://example.com/shared', '- Hub: https://example.com/shared']) assert.ok(lines.includes(l), l + r.markdown);
 });

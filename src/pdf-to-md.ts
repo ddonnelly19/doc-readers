@@ -1,13 +1,24 @@
 // PDF -> markdown via pdfjs-dist: lines rebuilt from item positions; headings guessed from font size
-// (clearly larger than the body size). Tables and diagrams are not reconstructed.
+// (clearly larger than the body size). Link annotations are listed at the end with the text under them.
+// Tables and diagrams are not reconstructed.
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
 export async function pdfToMarkdown(buf: Uint8Array): Promise<{ markdown: string; pages: number; images: number; tables: number }> {
 	const pdf = await getDocument({ data: new Uint8Array(buf), useSystemFonts: true, verbosity: 0 }).promise;
 	const pages: { size: number; text: string }[][] = [];
 	const sizes = new Map<number, number>();
+	const links = new Map<string, { url: string; label: string }>(); // keyed by label + url, so two labels sharing a URL both show
 	for (let p = 1; p <= pdf.numPages; p++) {
-		const content = await (await pdf.getPage(p)).getTextContent();
+		const page = await pdf.getPage(p);
+		const content = await page.getTextContent();
+		for (const a of await page.getAnnotations()) {
+			const url = a.subtype === 'Link' ? (a.url ?? a.unsafeUrl) : undefined;
+			if (!url || !/^https?:/.test(url) || !a.rect) continue;
+			const [x1, y1, x2, y2] = a.rect as number[];
+			// Text sitting inside the link's rectangle is its label (the same label is often stored twice).
+			const label = [...new Set((content.items as any[]).filter(it => it.str?.trim() && it.transform[4] >= x1 - 2 && it.transform[4] <= x2 && it.transform[5] >= y1 - 2 && it.transform[5] <= y2 + 2).map(it => it.str.trim()))].join(' ');
+			links.set(`${label} ${url}`, { url, label });
+		}
 		const rows = new Map<number, { size: number; parts: { x: number; s: string }[] }>();
 		for (const it of content.items as any[]) {
 			if (!it.str?.trim()) continue;
@@ -37,5 +48,6 @@ export async function pdfToMarkdown(buf: Uint8Array): Promise<{ markdown: string
 		else if (l.size >= body * 1.2) out.push(`\n## ${l.text}\n`);
 		else out.push(l.text);
 	}
+	if (links.size) out.push('\n## Links\n', ...[...links.values()].map(l => `- ${l.label ? `${l.label.replace(/[:\s]+$/, '')}: ` : ''}${l.url}`));
 	return { markdown: out.join('\n').replace(/\n{3,}/g, '\n\n') + '\n', pages: pdf.numPages, images: 0, tables: 0 };
 }
