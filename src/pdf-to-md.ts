@@ -26,7 +26,11 @@ export async function pdfToMarkdown(buf: Uint8Array): Promise<{ markdown: string
 	for (const pg of pages) for (const t of new Set(pg.map(l => l.text.replace(/\d+/g, '#')))) seen.set(t, (seen.get(t) ?? 0) + 1);
 	const noise = (t: string) => /^\d+$/.test(t) || /\.{5,}/.test(t) || (pages.length > 4 && (seen.get(t.replace(/\d+/g, '#')) ?? 0) > pages.length * 0.4);
 	for (const pg of pages) pg.splice(0, pg.length, ...pg.filter(l => !noise(l.text)));
-	const body = [...sizes].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 10;
+	// Body size = the commonest size among the lines that survive the noise filter. Counting every line would let a footer
+	// repeated on each page (often the smallest text) win, and then every ordinary line would count as a heading.
+	const kept = new Map<number, number>();
+	for (const pg of pages) for (const l of pg) kept.set(l.size, (kept.get(l.size) ?? 0) + l.text.length);
+	const body = [...(kept.size ? kept : sizes)].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 10;
 	const out: string[] = [];
 	for (const pg of pages) for (const l of pg) {
 		if (l.size >= body * 1.5) out.push(`\n# ${l.text}\n`);

@@ -96,3 +96,39 @@ test('docx: picture text appears in place of the image marker when a lookup is s
 	assert.match(docxToMarkdown(d, p => p === 'word/media/image1.png' ? 'Save | Cancel' : '').markdown, /\[image: Save \| Cancel\]/);
 	assert.match(docxToMarkdown(d).markdown, /\[image\]/);
 });
+
+// Minimal PDF with a text object per entry: [size, x, y, text] on each page.
+function makePdf(pages: [number, number, number, string][][]): Uint8Array {
+	const objs: string[] = [];
+	const add = (s: string) => objs.push(s) && objs.length;
+	add('<< /Type /Catalog /Pages 2 0 R >>');
+	add(`<< /Type /Pages /Kids [${pages.map((_, i) => `${4 + i * 2} 0 R`).join(' ')}] /Count ${pages.length} >>`);
+	add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+	pages.forEach((items, i) => {
+		const stream = items.map(([size, x, y, t]) => `BT /F1 ${size} Tf ${x} ${y} Td (${t}) Tj ET`).join('\n');
+		add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`);
+		add(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+	});
+	let out = '%PDF-1.4\n';
+	const offsets = objs.map((o, i) => { const at = out.length; out += `${i + 1} 0 obj\n${o}\nendobj\n`; return at; });
+	const xref = out.length;
+	out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offsets.map(o => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+	return new TextEncoder().encode(out);
+}
+
+test('pdf: a footer repeated on every page does not become the body size', async () => {
+	const { pdfToMarkdown } = await import('../src/pdf-to-md.ts');
+	// Different wording per page (page numbers alone would be normalised away and the lines dropped as running headers).
+	const words = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot'];
+	const page = (n: number): [number, number, number, string][] => [
+		...(n === 0 ? [[20, 50, 740, 'Guide Title'] as [number, number, number, string]] : []),
+		[10, 50, 700, `The ${words[n]} step configures the process for each request.`],
+		[10, 50, 680, `Approvers review the ${words[(n + 1) % 6]} change before release.`],
+		// Longer in total than the body text, as in the real guide that broke (18,360 footer characters against 16,533 of body).
+		[6, 50, 30, 'Copyright footer repeated on every single page of this guide document with a long legal notice about confidentiality, licensing, redistribution and permitted use of the material contained within'],
+	];
+	const r = await pdfToMarkdown(makePdf([0, 1, 2, 3, 4, 5].map(page)));
+	assert.match(r.markdown, /^# Guide Title$/m);
+	assert.doesNotMatch(r.markdown, /^#+ The \w+ step/m); // body lines are paragraphs, not headings
+	assert.match(r.markdown, /^The bravo step configures/m);
+});
