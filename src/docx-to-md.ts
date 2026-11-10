@@ -36,7 +36,8 @@ function children(xml: string, tag: string) {
 
 export function docxToMarkdown(buf: Uint8Array, imageText?: ImageText): DocxResult {
 	const zip = unzipSync(buf, { filter: f => /^word\/(document\.xml|styles\.xml|_rels\/document\.xml\.rels)$/.test(f.name) });
-	const doc = strFromU8(zip['word/document.xml']);
+	// mc:Fallback blocks are older-viewer copies of the mc:Choice shape beside them; reading both doubles the text.
+	const doc = strFromU8(zip['word/document.xml']).replace(/<mc:Fallback\b[\s\S]*?<\/mc:Fallback>/g, '');
 	const styles = zip['word/styles.xml'] ? strFromU8(zip['word/styles.xml']) : '';
 	const rels = zip['word/_rels/document.xml.rels'] ? strFromU8(zip['word/_rels/document.xml.rels']) : '';
 	const links = new Map<string, string>(), imageTargets = new Map<string, string>();
@@ -65,7 +66,8 @@ export function docxToMarkdown(buf: Uint8Array, imageText?: ImageText): DocxResu
 					text += seen.length ? ` [image: ${flatten(seen.join(' | '))}] ` : ' [image] ';
 				}
 				let t = '';
-				for (const m of r.matchAll(/<w:t(?: [^>]*)?>([\s\S]*?)<\/w:t>|<w:tab\/>|<w:br\/>/g)) t += m[1] !== undefined ? decode(m[1]) : m[0] === '<w:tab/>' ? ' ' : '\n';
+				// </w:p> inside a run is a paragraph in a text box or shape: keep its text apart from the next paragraph's.
+				for (const m of r.matchAll(/<w:t(?: [^>]*)?>([\s\S]*?)<\/w:t>|<w:tab\/>|<w:br\/>|<\/w:p>/g)) t += m[1] !== undefined ? decode(m[1]) : m[0] === '<w:br/>' ? '\n' : ' ';
 				if (!t.trim()) { text += t; continue; }
 				const bold = /<w:b\/>|<w:b w:val="(1|true)"\/>/.test(r), ital = /<w:i\/>|<w:i w:val="(1|true)"\/>/.test(r);
 				const lead = /^\s*/.exec(t)![0], trail = /\s*$/.exec(t)![0], core = t.trim();

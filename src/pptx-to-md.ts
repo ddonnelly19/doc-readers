@@ -16,9 +16,11 @@ function paragraphs(xml: string): string[] {
 	return out;
 }
 
-function slideToMd(xml: string): { title: string; body: string; images: number; tables: number } {
+function slideToMd(slideXml: string): { title: string; body: string; images: number; tables: number } {
+	// mc:Fallback blocks are older-viewer copies of the mc:Choice content next to them; reading both doubles the text.
+	const xml = slideXml.replace(/<mc:Fallback\b[\s\S]*?<\/mc:Fallback>/g, '');
 	let title = '', images = (xml.match(/<p:pic>/g) ?? []).length, tables = 0;
-	const parts: string[] = [], shapes: string[] = [], seenText = new Set<string>();
+	const parts: string[] = [], shapes: string[] = [];
 	// Tables first so their cell text is not repeated as loose paragraphs.
 	const noTables = xml.replace(/<a:tbl>[\s\S]*?<\/a:tbl>/g, tbl => {
 		tables++;
@@ -34,8 +36,9 @@ function slideToMd(xml: string): { title: string; body: string; images: number; 
 	for (const sp of noTables.match(/<p:sp>[\s\S]*?<\/p:sp>/g) ?? []) {
 		const ph = /<p:ph\b[^>]*type="(\w+)"/.exec(sp)?.[1];
 		if (ph === 'sldNum' || ph === 'dt' || ph === 'ftr') continue;
-		// Alternate-content fallbacks repeat a shape's text; keep each paragraph once per slide.
-		const paras = paragraphs(sp).filter(t => !seenText.has(t) && seenText.add(t));
+		// Alternate-content fallbacks (stripped above) repeat a shape's text. Repeats between shapes are real
+		// (the same status under two stages), so only exact repeats inside one shape's list are kept as they are.
+		const paras = paragraphs(sp);
 		if (!paras.length) continue;
 		if (ph === 'title' || ph === 'ctrTitle') title ||= paras.join(' ');
 		else parts.unshift(paras.map(t => `- ${t}`).join('\n'));

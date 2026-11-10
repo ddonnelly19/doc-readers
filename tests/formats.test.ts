@@ -15,16 +15,18 @@ const pptx = zipSync({
 	'ppt/_rels/presentation.xml.rels': strToU8('<Relationships><Relationship Id="rId1" Target="slides/slide1.xml"/><Relationship Id="rId2" Target="slides/slide2.xml"/></Relationships>'),
 	// slide2 is listed first in the presentation order even though its file number is higher
 	'ppt/slides/slide2.xml': strToU8(`<p:sld ${A}><p:sp><p:nvSpPr><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:txBody><a:p><a:r><a:t>Agenda</a:t></a:r></a:p></p:txBody></p:sp>
-<p:sp><p:txBody><a:p><a:r><a:t>Welcome</a:t></a:r></a:p><a:p><a:r><a:t>Welcome</a:t></a:r></a:p></p:txBody></p:sp></p:sld>`),
+<mc:AlternateContent><mc:Choice><p:sp><p:txBody><a:p><a:r><a:t>Welcome</a:t></a:r></a:p></p:txBody></p:sp></mc:Choice><mc:Fallback><p:sp><p:txBody><a:p><a:r><a:t>Welcome</a:t></a:r></a:p></p:txBody></p:sp></mc:Fallback></mc:AlternateContent>
+<p:sp><p:txBody><a:p><a:r><a:t>Build</a:t></a:r></a:p></p:txBody></p:sp><p:sp><p:txBody><a:p><a:r><a:t>Build</a:t></a:r></a:p></p:txBody></p:sp></p:sld>`),
 	'ppt/slides/slide1.xml': strToU8(`<p:sld ${A}><p:sp><p:txBody><a:p><a:r><a:t>Second slide text</a:t></a:r></a:p></p:txBody></p:sp><p:pic></p:pic></p:sld>`),
 	'ppt/slides/_rels/slide1.xml.rels': strToU8('<Relationships><Relationship Target="../notesSlides/notesSlide1.xml"/></Relationships>'),
 	'ppt/notesSlides/notesSlide1.xml': strToU8(`<p:notes ${A}><p:sp><p:txBody><a:p><a:r><a:t>Say hello</a:t></a:r></a:p></p:txBody></p:sp></p:notes>`)
 });
 
-test('pptx: presentation order, title, repeated shape text once, notes, pictures', () => {
+test('pptx: presentation order, title, fallback copy dropped, real repeats kept, notes, pictures', () => {
 	const r = pptxToMarkdown(pptx);
 	assert.ok(r.markdown.indexOf('Agenda') < r.markdown.indexOf('Second slide text'));
-	assert.equal(r.markdown.match(/Welcome/g)?.length, 1);
+	assert.equal(r.markdown.match(/Welcome/g)?.length, 1); // the mc:Fallback copy is not read
+	assert.equal(r.markdown.match(/Build/g)?.length, 2); // the same text in two shapes (a status under two stages) is kept
 	assert.match(r.markdown, /\*Notes:\* Say hello/);
 	assert.equal(r.images, 1);
 	assert.equal(r.slides, 2);

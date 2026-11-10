@@ -39,6 +39,17 @@ test('csv quotes', () => {
 	assert.deepEqual(parseCsv('a,b\n"x, ""y""",2\n'), [{ a: 'x, "y"', b: '2' }]);
 });
 
+test('docx: mc:Fallback copy of a shape is not read, and shape paragraphs stay apart', () => {
+	const MC = 'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"';
+	const shape = (a: string, b: string) => `<w:txbxContent><w:p><w:r><w:t>${a}</w:t></w:r></w:p><w:p><w:r><w:t>${b}</w:t></w:r></w:p></w:txbxContent>`;
+	const d = zipSync({
+		'word/document.xml': strToU8(`<w:document ${W} ${MC}><w:body><w:p><w:r><mc:AlternateContent><mc:Choice>${shape('Change Models', 'Use Flows')}</mc:Choice><mc:Fallback>${shape('Change Models', 'Use Flows')}</mc:Fallback></mc:AlternateContent></w:r></w:p></w:body></w:document>`)
+	});
+	const r = docxToMarkdown(d);
+	assert.equal(r.markdown.match(/Change Models/g)?.length, 1);
+	assert.doesNotMatch(r.markdown, /ModelsUse/);
+});
+
 test('docx: <w:tab/> before text does not swallow markup', () => {
 	const d = zipSync({
 		'word/document.xml': strToU8(`<w:document ${W}><w:body><w:p><w:r><w:tab/><w:t>after tab</w:t></w:r><w:r><w:t>next</w:t></w:r></w:p></w:body></w:document>`)
