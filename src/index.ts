@@ -7,6 +7,7 @@ import { embeddedMarkdown } from './embedded.ts';
 import type { ImageText } from './image-text.ts';
 
 export { docxToMarkdown, pptxToMarkdown, xlsxToMarkdown, pdfToMarkdown, visioToMarkdown, embeddedMarkdown };
+export type { EmbeddedResult } from './embedded.ts';
 export { flatten, type ImageText } from './image-text.ts';
 export { ocrFiles, type OcrOptions } from './ocr.ts';
 export type { DocxOptions } from './docx.ts';
