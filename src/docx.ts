@@ -34,7 +34,12 @@ function children(xml: string, tag: string) {
 	return out;
 }
 
-export function docxToMarkdown(buf: Uint8Array, imageText?: ImageText): DocxResult {
+export interface DocxOptions {
+	/** Also read the ServiceNow guide template's paragraph styles as headings (03Subhead / sectiontitle / Title2 = section, 04Subhead / Title3 = subsection). Off by default. */
+	guideTemplateHeadings?: boolean;
+}
+
+export function docxToMarkdown(buf: Uint8Array, imageText?: ImageText, opts: DocxOptions = {}): DocxResult {
 	const zip = unzipSync(buf, { filter: f => /^word\/(document\.xml|styles\.xml|_rels\/document\.xml\.rels)$/.test(f.name) });
 	// mc:Fallback blocks are older-viewer copies of the mc:Choice shape beside them; reading both doubles the text.
 	const doc = strFromU8(zip['word/document.xml']).replace(/<mc:Fallback\b[\s\S]*?<\/mc:Fallback>/g, '');
@@ -85,9 +90,9 @@ export function docxToMarkdown(buf: Uint8Array, imageText?: ImageText): DocxResu
 		if (!text) return '';
 		const key = `${style} ${name}`;
 		if (/^toc/i.test(style) || /^toc/i.test(name)) return ''; // table of contents: page numbers only, no content
-		// Level from standard Heading N / SNHeadingN styles, else the ServiceNow guide template (03 = section, 04 = subsection).
+		// Level from standard Heading N / SNHeadingN styles, else (opt-in) the ServiceNow guide template (03 = section, 04 = subsection).
 		const level = Number(/heading\s*(\d)/i.exec(key)?.[1] ?? 0)
-			|| (/^03Subhead|^sectiontitle|^Title2/i.test(style) ? 2 : /^04Subhead|^Title3/i.test(style) ? 3 : 0);
+			|| (!opts.guideTemplateHeadings ? 0 : /^03Subhead|^sectiontitle|^Title2/i.test(style) ? 2 : /^04Subhead|^Title3/i.test(style) ? 3 : 0);
 		if (level) return `${'#'.repeat(Math.min(6, level))} ${text.replace(/\*\*/g, '')}`;
 		if (/^Title1?$/i.test(style) || /^title$/i.test(name)) return `# ${text.replace(/\*\*/g, '')}`;
 		if (/<w:numPr>/.test(p) || /bullet|list|^li$|number/i.test(key)) {

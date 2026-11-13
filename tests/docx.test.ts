@@ -1,10 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { zipSync, strToU8 } from 'fflate';
-import { docxToMarkdown } from '../src/docx-to-md.ts';
-import { chunkMarkdown } from '../src/index-build.ts';
-import { tokenize } from '../src/bm25.ts';
-import { parseCsv } from '../src/common.ts';
+import { docxToMarkdown } from '../src/docx.ts';
 
 const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
 const docx = zipSync({
@@ -26,19 +23,6 @@ test('docx: headings, bold, entities, tables, images', () => {
 	assert.equal(r.images, 1);
 });
 
-test('chunking keeps heading trail', () => {
-	const c = chunkMarkdown('# A\n\nintro\n\n## B\n\nbody text', 'Doc');
-	assert.deepEqual(c.map(x => x.section), ['A', 'A > B']);
-});
-
-test('tokenizer strips plurals and stopwords', () => {
-	assert.deepEqual(tokenize('The approvals of changes'), ['approval', 'chang']);
-});
-
-test('csv quotes', () => {
-	assert.deepEqual(parseCsv('a,b\n"x, ""y""",2\n'), [{ a: 'x, "y"', b: '2' }]);
-});
-
 test('docx: mc:Fallback copy of a shape is not read, and shape paragraphs stay apart', () => {
 	const MC = 'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"';
 	const shape = (a: string, b: string) => `<w:txbxContent><w:p><w:r><w:t>${a}</w:t></w:r></w:p><w:p><w:r><w:t>${b}</w:t></w:r></w:p></w:txbxContent>`;
@@ -57,4 +41,14 @@ test('docx: <w:tab/> before text does not swallow markup', () => {
 	const r = docxToMarkdown(d);
 	assert.doesNotMatch(r.markdown, /<w:/);
 	assert.match(r.markdown, /after tab/);
+});
+
+test('docx: guide-template styles become headings only when asked', () => {
+	const d = zipSync({
+		'word/document.xml': strToU8(`<w:document ${W}><w:body><w:p><w:pPr><w:pStyle w:val="03Subhead"/></w:pPr><w:r><w:t>Section</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val="04Subhead"/></w:pPr><w:r><w:t>Sub</w:t></w:r></w:p></w:body></w:document>`)
+	});
+	assert.doesNotMatch(docxToMarkdown(d).markdown, /^#/m);
+	const r = docxToMarkdown(d, undefined, { guideTemplateHeadings: true }).markdown;
+	assert.match(r, /^## Section$/m);
+	assert.match(r, /^### Sub$/m);
 });

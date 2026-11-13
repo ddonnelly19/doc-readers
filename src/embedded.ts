@@ -3,9 +3,9 @@
 // files such as .yml) get a best-effort text scrape; everything else (think-cell layouts, charts, images) is counted, not read.
 import { createHash } from 'node:crypto';
 import { unzipSync } from 'fflate';
-import { docxToMarkdown } from './docx-to-md.ts';
-import { pptxToMarkdown } from './pptx-to-md.ts';
-import { xlsxToMarkdown } from './xlsx-to-md.ts';
+import { docxToMarkdown } from './docx.ts';
+import { pptxToMarkdown } from './pptx.ts';
+import { xlsxToMarkdown } from './xlsx.ts';
 
 const MAX_EMBEDDED_CHARS = 60_000;
 const MAX_EMBEDDED_BYTES = 80 * 1024 * 1024;

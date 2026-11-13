@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { zipSync, strToU8 } from 'fflate';
-import { docxToMarkdown } from '../src/docx-to-md.ts';
-import { pptxToMarkdown } from '../src/pptx-to-md.ts';
-import { xlsxToMarkdown } from '../src/xlsx-to-md.ts';
-import { visioToMarkdown } from '../src/visio-to-md.ts';
+import { docxToMarkdown } from '../src/docx.ts';
+import { pptxToMarkdown } from '../src/pptx.ts';
+import { xlsxToMarkdown } from '../src/xlsx.ts';
+import { visioToMarkdown } from '../src/visio.ts';
 import { embeddedMarkdown } from '../src/embedded.ts';
-import { chunkMarkdown } from '../src/index-build.ts';
+import { readDocument } from '../src/index.ts';
 
 const A = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
 
@@ -70,20 +70,8 @@ test('embedded: workbook inside a pptx is appended once and nested under its own
 	assert.match(r.markdown, /#### Sheet: Stories/);
 });
 
-test('chunking: an oversized table is kept whole rather than cut mid-row', () => {
-	const table = Array.from({ length: 80 }, (_, i) => `| row ${i} | ${'x'.repeat(40)} |`).join('\n');
-	const c = chunkMarkdown(`## T\n\n${table}`, 'Doc', 500);
-	assert.equal(c.length, 1);
-});
-
-test('image text: svg text, word-likeness filter and one-line flattening', async () => {
-	const { svgText } = await import('../src/ocr.ts');
-	const { looksLikeText, flatten } = await import('../src/image-text.ts');
-	assert.equal(svgText('<svg><text x="1">Create <tspan>work</tspan> order</text><text>Close</text></svg>'), 'Create  work  order\nClose'.replace(/ {2}/g, ' '));
-	const { tokenize } = await import('../src/bm25.ts');
-	const vocab = new Set(tokenize('create work order close')); // the index holds stemmed terms
-	assert.equal(looksLikeText('Create work order close', vocab), true);
-	assert.equal(looksLikeText('iddiaiaiaiaiaiaia iiii iiii', vocab), false);
+test('image text: flatten joins lines into one', async () => {
+	const { flatten } = await import('../src/image-text.ts');
 	assert.equal(flatten('a\n\n b \nc'), 'a | b | c');
 });
 
@@ -119,7 +107,7 @@ function makePdf(pages: [number, number, number, string][][], links: [number, nu
 }
 
 test('pdf: a footer repeated on every page does not become the body size', async () => {
-	const { pdfToMarkdown } = await import('../src/pdf-to-md.ts');
+	const { pdfToMarkdown } = await import('../src/pdf.ts');
 	// Different wording per page (page numbers alone would be normalised away and the lines dropped as running headers).
 	const words = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot'];
 	const page = (n: number): [number, number, number, string][] => [
@@ -136,7 +124,7 @@ test('pdf: a footer repeated on every page does not become the body size', async
 });
 
 test('pdf: link targets are listed with the text under them; two labels may share a URL', async () => {
-	const { pdfToMarkdown } = await import('../src/pdf-to-md.ts');
+	const { pdfToMarkdown } = await import('../src/pdf.ts');
 	const page: [number, number, number, string][] = [[12, 50, 700, 'Product Documentation'], [12, 50, 650, 'Release Notes'], [12, 50, 600, 'Community'], [12, 200, 600, 'Hub']];
 	const r = await pdfToMarkdown(makePdf([page], [
 		[45, 695, 200, 715, 'https://example.com/docs'], [45, 645, 200, 665, 'https://example.com/rn'],
@@ -144,4 +132,21 @@ test('pdf: link targets are listed with the text under them; two labels may shar
 	]));
 	const lines = r.markdown.split('\n');
 	for (const l of ['- Product Documentation: https://example.com/docs', '- Release Notes: https://example.com/rn', '- Community: https://example.com/shared', '- Hub: https://example.com/shared']) assert.ok(lines.includes(l), l + r.markdown);
+});
+
+test('readDocument: dispatches by extension, embedded is opt-in, unknown types throw', async () => {
+	const d = await readDocument(pptx, '.PPTX');
+	assert.equal(d.slides, 2);
+	assert.equal(d.embedded, undefined);
+	const host = zipSync({ 'ppt/slides/slide1.xml': strToU8(`<p:sld ${A}/>`), 'ppt/embeddings/Book.xlsx': xlsx });
+	const e = await readDocument(host, 'pptx', { embedded: true });
+	assert.equal(e.embedded, 1);
+	assert.match(e.markdown, /Embedded object: Book.xlsx/);
+	assert.match((await readDocument(xlsx, 'xlsx')).markdown, /## Sheet: Stories/);
+	await assert.rejects(readDocument(xlsx, 'txt'), /unsupported file type/);
+});
+
+test('ocrFiles: fails with a clear message off Windows', { skip: process.platform === 'win32' }, async () => {
+	const { ocrFiles } = await import('../src/ocr.ts');
+	await assert.rejects(ocrFiles(['x.png']), /needs Windows/);
 });

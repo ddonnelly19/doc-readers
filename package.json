@@ -1,0 +1,28 @@
+{
+	"name": "doc-readers",
+	"version": "0.1.0",
+	"private": true,
+	"description": "Local document readers: docx, pptx, xlsx, pdf and Visio to markdown, plus Windows OCR",
+	"type": "module",
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+	},
+	"files": ["dist", "README.md"],
+	"engines": { "node": ">=22.18.0" },
+	"scripts": {
+		"build": "tsc && tsx scripts/copy-assets.mjs",
+		"prepare": "npm run build",
+		"test": "node --test \"tests/*.test.ts\""
+	},
+	"dependencies": {
+		"fflate": "^0.8.2",
+		"pdfjs-dist": "^5.0.0"
+	},
+	"devDependencies": {
+		"@types/node": "^22.0.0",
+		"typescript": "^5.9.0"
+	},
+	"license": "ISC"
+}
